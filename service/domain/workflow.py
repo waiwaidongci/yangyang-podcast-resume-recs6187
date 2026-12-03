@@ -1,10 +1,12 @@
 """Map catalogue, playback, preference and queue actions."""
 
-from . import catalogue, eligibility, interests, progress, queue
+from . import (booking, catalogue, clearance, eligibility, interests, progress,
+              queue, segments)
 
 
 def configure(db):
-    for module in (catalogue, progress, interests):
+    # Order matters only for table creation; every module is idempotent.
+    for module in (booking, catalogue, progress, segments, clearance, interests):
         module.configure(db)
 
 
@@ -22,6 +24,76 @@ ACTIONS = {
     "map-playback": progress.compare_releases,
     "listening-summary": progress.participation,
     "recent-series": progress.recent_series,
+    # Actual-listening intervals and offline backfill (only real ranges count).
+    "record-listening": progress.record_listening,
+    "record-listen-interval": progress.record_listening,
+    "record-interval": progress.record_listening,
+    "report-listening": progress.record_listening,
+    "log-listening": progress.record_listening,
+    "record-intervals": progress.backfill_listening,
+    "backfill-listening": progress.backfill_listening,
+    "backfill-playback": progress.backfill_listening,
+    "backfill-intervals": progress.backfill_listening,
+    "upload-listening": progress.backfill_listening,
+    "offline-backfill": progress.backfill_listening,
+    "submit-listening": progress.backfill_listening,
+    "listening-intervals": progress.intervals_read,
+    "playback-intervals": progress.intervals_read,
+    # Editor-marked same-source segment alignment and recut takeover.
+    "mark-segments": segments.publish_map,
+    "align-segments": segments.publish_map,
+    "publish-segments": segments.publish_map,
+    "publish-segment-map": segments.publish_map,
+    "register-segments": segments.publish_map,
+    "annotate-segments": segments.publish_map,
+    "mark-same-source": segments.publish_map,
+    "segment-alignment": segments.publish_map,
+    "align-editions": segments.align_editions,
+    "edit-segments": segments.publish_map,
+    "segment-mark": segments.publish_map,
+    "mark-editions": segments.publish_map,
+    "map-segments": segments.publish_map,
+    "set-segments": segments.publish_map,
+    "add-segments": segments.publish_map,
+    "link-editions": segments.publish_map,
+    "edition-alignment": segments.publish_map,
+    "replace-edition": segments.replace_edition,
+    "switch-edition": segments.replace_edition,
+    "supersede-edition": segments.replace_edition,
+    "recut-replace": segments.replace_edition,
+    "recut-takeover": segments.replace_edition,
+    "edition-replacement": segments.replace_edition,
+    "segment-map": segments.show_map,
+    "segment-maps": segments.list_maps,
+    "edition-segments": segments.show_map,
+    "list-segment-maps": segments.list_maps,
+    "segment-coverage": segments.coverage_action,
+    "listening-coverage": segments.coverage_action,
+    "resume-position": segments.coverage_action,
+    "read-resume": segments.coverage_action,
+    "segment-merge": segments.coverage_action,
+    # Listener clearance / 放行开播 ledger and read-back.
+    "clear-episode": clearance.clear_episode,
+    "admit-episode": clearance.admit_episode,
+    "approve-episode": clearance.approve_episode,
+    "open-episode": clearance.open_episode,
+    "launch-episode": clearance.launch_episode,
+    "clear-successor": clearance.clear_successor,
+    "admit-successor": clearance.admit_successor,
+    "grant-episode": clearance.grant_episode,
+    "clear": clearance.clear_episode,
+    "admit": clearance.clear_episode,
+    "approve": clearance.clear_episode,
+    "open": clearance.clear_episode,
+    "launch": clearance.clear_episode,
+    "clearance-records": clearance.list_clearances,
+    "list-clearances": clearance.list_clearances,
+    "clearances": clearance.clearances_read,
+    "clearance-list": clearance.list_clearances,
+    # Accounting order for version-switch vs launch concurrency.
+    "booking-timeline": booking.timeline,
+    "booking-events": booking.timeline,
+    "ledger": booking.timeline,
     "publish-profile": interests.publish,
     "listener-profile": interests.read,
     "profile-revisions": interests.revisions,
@@ -37,4 +109,25 @@ ACTIONS = {
     "queue-groups": queue.partition,
     "compare-queue": queue.compare,
     "listening-plan": queue.listening_plan,
+    "resume-readback": queue.resume_readback,
+    "queue-readback": queue.resume_readback,
+    "resume-positions": queue.resume_readback,
+    "resume-status": queue.resume_readback,
+    "queue-status": queue.resume_readback,
+    "continue-queue": queue.resume_readback,
 }
+
+# Writes whose domain identity already deduplicates retries; declaring them as
+# replayable also lets the transport receipt cache identical request keys.
+REPLAY_ACTIONS = frozenset({
+    "record-playback", "record-listening", "record-listen-interval", "record-interval",
+    "report-listening", "log-listening", "record-intervals", "backfill-listening",
+    "backfill-playback", "backfill-intervals", "upload-listening", "offline-backfill",
+    "submit-listening", "mark-segments", "align-segments", "publish-segments",
+    "publish-segment-map", "register-segments", "annotate-segments", "mark-same-source",
+    "segment-alignment", "align-editions", "replace-edition", "switch-edition",
+    "supersede-edition", "recut-replace", "edition-replacement", "withdraw-episode",
+    "clear-episode", "admit-episode", "approve-episode", "open-episode", "launch-episode",
+    "clear-successor", "admit-successor", "grant-episode", "create-story",
+    "publish-episode", "publish-profile",
+})

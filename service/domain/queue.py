@@ -13,27 +13,102 @@ def reason_for(row, previous, resume):
     return "next-episode" if row["predecessor"] else "discover"
 
 
-def grade(admission, row):
+def grade(admission, row, db=None):
     previous = admission.latest.get(row["story"])
-    resume = progress.position(previous, row["duration"]) if previous else 0
+    coverage_info = None
+    if db is not None:
+        resume_info = progress.resume_for_release(db, admission, row)
+        resume = resume_info["seconds"]
+        resume_basis = resume_info["basis"]
+        coverage_info = resume_info.get("coverage")
+    else:
+        resume = progress.position(previous, row["duration"]) if previous else 0
+        resume_basis = "point" if previous is not None else "none"
+    has_interval_history = bool(coverage_info and coverage_info.get("interval_count"))
+    if resume > 0:
+        continuation = 20
+    elif previous is not None or has_interval_history:
+        continuation = 9
+    else:
+        continuation = 0
     taste = interests.score(admission.profile, admission.learned, row["genre"])
     gap = catalogue.stamp(admission.as_of, "as_of") - catalogue.stamp(row["published_at"], "published_at")
     freshness = round(max(0, 1 - gap.total_seconds() / (45 * 86400)), 6)
-    continuation = 20 if resume else (9 if previous else 0)
     serial = 3 if row["predecessor"] else 0
     grade = continuation + taste["combined"] + freshness + serial
-    return {
+    if previous is not None:
+        source_episode = previous["episode"]
+    elif coverage_info is not None and coverage_info.get("sources"):
+        direct = next((s for s in coverage_info["sources"] if s["episode"] == row["episode"]
+                       and s["transferred"]), None)
+        source_episode = row["episode"] if direct else coverage_info["sources"][0]["episode"]
+    else:
+        source_episode = None
+    if resume > 0:
+        if source_episode == row["episode"]:
+            reason = "continue"
+        else:
+            reason = "continue-alternate"
+    elif previous is not None:
+        reason = "restart"
+    elif has_interval_history:
+        reason = "restart"
+    else:
+        reason = "next-episode" if row["predecessor"] else "discover"
+    grandfather = eligibility.grandfathered(db, row, admission) if db is not None else None
+    clearance_record = admission.clearances.get(row["story"])
+    if clearance_record is not None:
+        clearance_reason = clearance_record["reason"]
+        clearance_readback = {
+            "episode": clearance_record["episode"],
+            "reason": clearance_record["reason"],
+            "booking_sequence": clearance_record["booking_sequence"],
+            "cleared_at": clearance_record["cleared_at"],
+            "source": "clearance"}
+    elif grandfather is not None:
+        clearance_reason = grandfather["reason"]
+        clearance_readback = grandfather
+    elif row["predecessor"] and db is not None:
+        statuses = eligibility.prerequisite_statuses(db, admission, row["story"])
+        if statuses and all(item["basis"] == "finish" and item["satisfied"] for item in statuses):
+            clearance_reason = "prerequisites-completed"
+        elif statuses and all(item["satisfied"] for item in statuses):
+            clearance_reason = "prerequisites-covered"
+        else:
+            clearance_reason = None
+        clearance_readback = None
+    elif row["predecessor"]:
+        clearance_reason = "prerequisites-completed" if admission.completed else None
+        clearance_readback = None
+    else:
+        clearance_reason = None
+        clearance_readback = None
+    item = {
         "episode": row["episode"], "story": row["story"], "series": row["series"], "genre": row["genre"],
         "title": row["title"], "published_at": row["published_at"], "duration": row["duration"],
-        "reason": reason_for(row, previous, resume), "resume_seconds": resume, "score": round(grade, 6),
-        "source_episode": previous["episode"] if previous else None,
+        "reason": reason, "resume_seconds": resume, "resume_basis": resume_basis,
+        "score": round(grade, 6),
+        "source_episode": source_episode,
+        "clearance_reason": clearance_reason,
+        "admission_reason": clearance_reason,
+        "clearance": clearance_readback,
         "components": {"continuation": continuation, "explicit": taste["explicit"],
                        "inferred": taste["inferred"], "freshness": freshness, "serial": serial},
     }
+    if coverage_info is not None and coverage_info.get("projected_any"):
+        item["coverage"] = {
+            "mode": "segment-interval-merge",
+            "complete": coverage_info["complete"],
+            "heard_seconds": coverage_info["heard_seconds"],
+            "gap_seconds": coverage_info["gap_seconds"],
+            "gaps": coverage_info["gaps"],
+            "covered_ranges": coverage_info["covered_ranges"],
+        }
+    return item
 
 
-def order(admission, releases):
-    ranked = [grade(admission, release) for release in releases]
+def order(admission, releases, db=None):
+    ranked = [grade(admission, release, db) for release in releases]
     ranked.sort(key=lambda row: (-row["score"], row["episode"]))
     return ranked
 
@@ -66,7 +141,7 @@ def recommend(db, data):
     per_series = catalogue.integer(data.get("per_series", min(2, limit)), "per_series", 1, limit)
     max_discovery = catalogue.integer(data.get("max_discovery", min(3, limit)), "max_discovery", 0, limit)
     releases, rejected = eligibility.candidates(db, admission)
-    ranked = order(admission, releases.values())
+    ranked = order(admission, releases.values(), db)
     chosen, suppressed = allocate(ranked, limit, per_series, max_discovery)
     return {
         **admission.scope(),
@@ -88,17 +163,49 @@ def explain(db, data):
     if chosen["episode"] != item["episode"]:
         return {**admission.scope(), "episode": item["episode"], "eligible": False,
                 "reason": "alternative-edition", "chosen_episode": chosen["episode"]}
-    return {**admission.scope(), "eligible": True, "item": grade(admission, item)}
+    return {**admission.scope(), "eligible": True, "item": grade(admission, item, db)}
 
 
 def partition(db, data):
     result = recommend(db, data)
     resumptions = []
     discoveries = []
+    clearance_readback = []
     for item in result["episodes"]:
         (resumptions if item["source_episode"] else discoveries).append(item["episode"])
+        if item["clearance_reason"] is not None:
+            clearance_readback.append({
+                "episode": item["episode"], "story": item["story"],
+                "resume_seconds": item["resume_seconds"],
+                "resume_basis": item["resume_basis"],
+                "clearance_reason": item["clearance_reason"],
+                "clearance": item["clearance"]})
     return {"listener": result["listener"], "as_of": result["as_of"], "profile_revision": result["profile_revision"],
-            "continuations": resumptions, "discovery": discoveries, "suppressed_counts": result["suppressed_counts"]}
+            "continuations": resumptions, "discovery": discoveries,
+            "clearances": clearance_readback,
+            "suppressed_counts": result["suppressed_counts"]}
+
+
+def resume_readback(db, data):
+    """Read back every queued continuation with its resume point and 放行缘由."""
+    result = recommend(db, data)
+    rows = []
+    for item in result["episodes"]:
+        if not item["source_episode"] and not item["clearance_reason"]:
+            continue
+        rows.append({
+            "episode": item["episode"], "story": item["story"], "series": item["series"],
+            "source_episode": item["source_episode"], "reason": item["reason"],
+            "resume_seconds": item["resume_seconds"], "resume_basis": item["resume_basis"],
+            "clearance_reason": item["clearance_reason"],
+            "admission_reason": item["admission_reason"],
+            "clearance": item["clearance"],
+            "coverage": item.get("coverage"),
+            "score": item["score"], "position": item["position"],
+        })
+    return {"listener": result["listener"], "as_of": result["as_of"],
+            "profile_revision": result["profile_revision"],
+            "continuations": rows, "suppressed_counts": result["suppressed_counts"]}
 
 
 def compare(db, data):

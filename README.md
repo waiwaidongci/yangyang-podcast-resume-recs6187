@@ -9,9 +9,14 @@ python3 --version
 python3 -m unittest
 python3 -m service actions
 python3 -m service --db state/demo.sqlite3 demo
+python3 -m service --db state/recut.sqlite3 demo --scenario fixtures/recut-segments.json
 python3 -m service --db state/demo.sqlite3 audit
 python3 -m service --db state/demo.sqlite3 serve
 ```
+
+`fixtures/demo.json` 演示建档、前情保护、撤回原版与比例映射；
+`fixtures/recut-segments.json` 演示编辑同源片段合并实听区间、首未听续播、
+拖动跳过不计听、下架前实听离线补传幂等、缺段拦截与放行缘由回读。
 
 使用 Python 3.11.2。CLI、HTTP 服务和测试仅依赖标准库。已有 pytest 的环境可直接执行 `pytest -q`。
 

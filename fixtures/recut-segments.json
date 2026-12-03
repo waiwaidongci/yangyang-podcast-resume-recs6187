@@ -1,0 +1,157 @@
+[
+  {
+    "action": "create-story",
+    "data": {"story": "lights-1", "series": "night-lights"},
+    "expect": {"created": true}
+  },
+  {
+    "action": "create-story",
+    "data": {"story": "lights-2", "series": "night-lights", "predecessor": "lights-1"},
+    "expect": {"created": true}
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-1-original", "story": "lights-1", "title": "街灯 第一集 原版",
+      "genre": "history", "duration": 1200, "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {"created": true}
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-1-recut", "story": "lights-1", "title": "街灯 第一集 重剪",
+      "genre": "history", "duration": 900, "language": "zh",
+      "published_at": "2026-11-26T14:00:00Z"
+    },
+    "expect": {"created": true}
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-2-original", "story": "lights-2", "title": "街灯 第二集",
+      "genre": "history", "duration": 1200, "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {"created": true}
+  },
+  {
+    "action": "publish-profile",
+    "data": {"listener": "lee", "revision": 1, "language": "zh", "weights": {"history": 2}},
+    "expect": {"revision": 1}
+  },
+  {
+    "action": "mark-segments",
+    "data": {
+      "map_id": "map-lights-1",
+      "source_episode": "lights-1-original",
+      "target_episode": "lights-1-recut",
+      "segments": [
+        {"source_start": 0, "source_end": 600, "target_start": 0, "target_end": 450},
+        {"source_start": 600, "source_end": 1200, "target_start": 450, "target_end": 900}
+      ]
+    },
+    "expect": {"created": true, "mapped": true}
+  },
+  {
+    "action": "record-listening",
+    "data": {
+      "id": "iv-a", "listener": "lee", "episode": "lights-1-original",
+      "start_seconds": 0, "end_seconds": 400, "played_at": "2026-12-02T08:00:00Z"
+    },
+    "expect": {"recorded": true}
+  },
+  {
+    "action": "record-listening",
+    "data": {
+      "id": "iv-b", "listener": "lee", "episode": "lights-1-original",
+      "start_seconds": 500, "end_seconds": 1200, "played_at": "2026-12-02T09:00:00Z"
+    },
+    "expect": {"recorded": true}
+  },
+  {
+    "action": "record-playback",
+    "data": {
+      "event": "drag-skip", "listener": "lee", "episode": "lights-1-original",
+      "seconds": 450, "action": "seek", "played_at": "2026-12-02T09:30:00Z"
+    },
+    "expect": {"recorded": true}
+  },
+  {
+    "action": "withdraw-episode",
+    "data": {"episode": "lights-1-original", "at": "2026-12-02T10:30:00Z"},
+    "expect": {"withdrawn": true, "changed": true}
+  },
+  {
+    "action": "segment-coverage",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z", "episode": "lights-1-recut"},
+    "expect": {"mode": "segment-interval-merge", "resume_seconds": 300, "complete": false}
+  },
+  {
+    "action": "map-playback",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z", "episode": "lights-1-recut"},
+    "expect": {"mapped": true, "seconds": 300, "basis": "segment-interval-merge"}
+  },
+  {
+    "action": "clear-episode",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z", "episode": "lights-2-original"},
+    "expect": {"cleared": false, "reason": "prerequisite-gaps"}
+  },
+  {
+    "action": "queue-groups",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z"},
+    "expect": {"continuations": ["lights-1-recut"], "discovery": [],
+               "suppressed_counts": {"prerequisite-gaps": 1}}
+  },
+  {
+    "action": "backfill-listening",
+    "data": {
+      "listener": "lee",
+      "intervals": [
+        {"id": "iv-a", "episode": "lights-1-original", "start_seconds": 0, "end_seconds": 400,
+         "played_at": "2026-12-02T08:00:00Z"},
+        {"id": "iv-b", "episode": "lights-1-original", "start_seconds": 500, "end_seconds": 1200,
+         "played_at": "2026-12-02T09:00:00Z"}
+      ]
+    },
+    "expect": {"submitted": 2, "recorded": 0, "replayed": 2}
+  },
+  {
+    "action": "backfill-listening",
+    "data": {
+      "listener": "lee",
+      "intervals": [
+        {"id": "iv-c", "episode": "lights-1-original", "start_seconds": 400, "end_seconds": 500,
+         "played_at": "2026-12-02T09:30:00Z"}
+      ]
+    },
+    "expect": {"recorded": 1}
+  },
+  {
+    "action": "backfill-listening",
+    "data": {
+      "listener": "lee",
+      "intervals": [
+        {"id": "iv-late", "episode": "lights-1-original", "start_seconds": 0, "end_seconds": 10,
+         "played_at": "2026-12-02T13:00:00Z"}
+      ]
+    },
+    "error": 422
+  },
+  {
+    "action": "clear-episode",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z", "episode": "lights-2-original"},
+    "expect": {"cleared": true, "created": true, "reason": "prerequisites-covered"}
+  },
+  {
+    "action": "queue-groups",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z"},
+    "expect": {"continuations": ["lights-1-recut"], "discovery": ["lights-2-original"]}
+  },
+  {
+    "action": "resume-readback",
+    "data": {"listener": "lee", "as_of": "2026-12-02T11:00:00Z"},
+    "expect": {"listener": "lee", "profile_revision": 1}
+  }
+]

@@ -1,8 +1,8 @@
 """Resolve live story eligibility, privilege filters and spoiler prerequisites."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from . import catalogue, interests, progress
+from . import catalogue, clearance, interests, progress, segments
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,8 @@ class Admission:
     latest: dict
     completed: set
     learned: dict
+    clearances: dict = field(default_factory=dict)
+    interval_episode: dict = field(default_factory=dict)
 
     def scope(self):
         return {"listener": self.listener, "as_of": self.as_of, "profile_revision": self.profile["revision"]}
@@ -24,10 +26,75 @@ def prepare(db, data):
     plays = progress.history(db, listener, at)
     current, completed = progress.states(plays)
     learned = interests.recent_taste(plays, at) if policy["personalized"] else {}
-    return Admission(listener, at, policy, current, completed, learned)
+    interval_episode = progress.latest_interval_episode(db, listener, at)
+    return Admission(listener, at, policy, current, completed, learned,
+                     clearance.map_for(db, listener), interval_episode)
+
+
+def prerequisite_chain(db, story):
+    """Immediate predecessor first, then upstream stories (spoiler order)."""
+    chain = []
+    next_id = catalogue.story(db, story)["predecessor"]
+    while next_id:
+        chain.append(next_id)
+        next_id = catalogue.story(db, next_id)["predecessor"]
+    return chain
+
+
+def prerequisite_statuses(db, admission, story):
+    """Per-predecessor satisfaction under completion and merged coverage.
+
+    A predecessor is satisfied by an explicit finish event, or — when interval
+    data exists — by complete merged actual-listening coverage on the edition
+    the queue would currently select.  Interval coverage with holes reports
+    ``basis="coverage"`` and the uncovered ranges.
+    """
+    statuses = []
+    for pred in prerequisite_chain(db, story):
+        if pred in admission.completed:
+            statuses.append({"story": pred, "completed": True, "satisfied": True,
+                            "basis": "finish", "resume_seconds": None, "gaps": []})
+            continue
+        options = [r for r in catalogue.playable(
+            db, admission.profile["language"], admission.as_of, admission.profile["tier"])
+            if r["story"] == pred]
+        if options:
+            previous = admission.latest.get(pred)
+            if previous is None and pred in admission.interval_episode:
+                previous = {"episode": admission.interval_episode[pred]}
+            target = select_edition(options, previous)
+            coverage = segments.story_coverage(
+                db, admission.listener, pred, target, admission.as_of)
+            if coverage is not None and coverage["projected_any"]:
+                statuses.append({"story": pred, "completed": False,
+                                 "satisfied": bool(coverage["complete"]),
+                                 "basis": "coverage",
+                                 "resume_seconds": coverage["resume_seconds"],
+                                 "gaps": coverage["gaps"]})
+                continue
+        statuses.append({"story": pred, "completed": False, "satisfied": False,
+                        "basis": "none", "resume_seconds": None, "gaps": []})
+    return statuses
+
+
+def prerequisite_gate(db, row, admission):
+    """Return ``(reason, status)`` for the first unsatisfied predecessor."""
+    for status in prerequisite_statuses(db, admission, row["story"]):
+        if status["satisfied"]:
+            continue
+        if status["basis"] == "coverage":
+            return "prerequisite-gaps", status
+        return "prerequisite-unfinished", status
+    return None, None
+
+
+def gate_detail(db, row, admission):
+    _, status = prerequisite_gate(db, row, admission)
+    return status
 
 
 def unfinished_prerequisite(db, row, admission):
+    """Legacy completion-only walk, kept for direct callers/tests."""
     next_id = row["predecessor"]
     while next_id:
         if next_id not in admission.completed:
@@ -51,8 +118,30 @@ def rejection(db, row, admission):
     row_state = admission.latest.get(row["story"])
     if row_state and row_state["action"] == "finish":
         return "story-completed"
-    if unfinished_prerequisite(db, row, admission):
-        return "prerequisite-unfinished"
+    code, _ = prerequisite_gate(db, row, admission)
+    if code is not None:
+        # Grandfathered openings keep resuming even when a concurrent re-cut
+        # replacement later exposes predecessor gaps:
+        #  - an explicit 放行 clearance was booked for this story, or
+        #  - the listener has already started this successor (playback or
+        #    real intervals on it) -- it is already 开播 for them.
+        if admission.clearances.get(row["story"]) is not None:
+            return None
+        if row["story"] in admission.latest or row["story"] in admission.interval_episode:
+            return None
+        return code
+    return None
+
+
+def grandfathered(db, row, admission):
+    """Describe why a gated successor is still allowed to resume."""
+    record = admission.clearances.get(row["story"])
+    if record is not None:
+        return {"source": "clearance", "reason": record["reason"],
+                "booking_sequence": record["booking_sequence"], "episode": record["episode"]}
+    if row["story"] in admission.latest or row["story"] in admission.interval_episode:
+        return {"source": "playback-history", "reason": "already-opened",
+                "booking_sequence": None, "episode": row["episode"]}
     return None
 
 
@@ -91,8 +180,18 @@ def diagnostic(db, data):
         selected = candidates(db, admission)[0][row["story"]]["episode"]
         if selected != code:
             reason = "alternative-edition"
-    return {**admission.scope(), "episode": code, "story": row["story"], "eligible": reason is None,
-            "reason": reason, "chosen_release": selected}
+    result = {**admission.scope(), "episode": code, "story": row["story"],
+              "eligible": reason is None, "reason": reason, "chosen_release": selected}
+    clearance_record = admission.clearances.get(row["story"])
+    if clearance_record is not None:
+        result["clearance_reason"] = clearance_record["reason"]
+        result["clearance"] = {
+            "episode": clearance_record["episode"], "reason": clearance_record["reason"],
+            "booking_sequence": clearance_record["booking_sequence"],
+            "cleared_at": clearance_record["cleared_at"]}
+    if reason == "prerequisite-gaps":
+        result["gate"] = gate_detail(db, row, admission)
+    return result
 
 
 def slate(db, data):
@@ -111,6 +210,20 @@ def prerequisites(db, data):
         lineage.append({"story": previous, "completed": previous in admission.completed})
         previous = catalogue.story(db, previous)["predecessor"]
     lineage.reverse()
+    status_by_story = {item["story"]: item
+                       for item in prerequisite_statuses(db, admission, story["story"])}
+    for node in lineage:
+        status = status_by_story.get(node["story"])
+        if status is None:
+            continue
+        node["basis"] = status["basis"]
+        if status["satisfied"]:
+            # A predecessor is 补齐 either by finish or by complete merged coverage.
+            node["completed"] = True
+        if status.get("gaps"):
+            node["gaps"] = status["gaps"]
+        if status.get("resume_seconds") is not None:
+            node["resume_seconds"] = status["resume_seconds"]
     return {**admission.scope(), "story": story["story"], "prerequisites": lineage,
             "eligible_by_completion": all(item["completed"] for item in lineage)}
 

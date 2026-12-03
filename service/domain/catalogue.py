@@ -1,7 +1,9 @@
 """Manage episodes, alternative releases, and explicit story prerequisites."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from re import fullmatch
+
+from . import booking
 
 
 def key(value, field):
@@ -36,6 +38,13 @@ def configure(db):
         )
     """)
     db.execute("CREATE INDEX IF NOT EXISTS podcast_story_releases ON podcast_release(story,language,withdrawn)")
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(podcast_release)")}
+    if "withdrawn_at" not in columns:
+        db.execute("ALTER TABLE podcast_release ADD COLUMN withdrawn_at TEXT")
+
+
+def utc_now_stamp():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def story(db, item):
@@ -106,8 +115,21 @@ def add_release(db, data):
 
 def withdraw(db, data):
     row = show(db, data)
-    db.execute("UPDATE podcast_release SET withdrawn=1 WHERE episode=?", (row["episode"],))
-    return {"episode": row["episode"], "withdrawn": True, "changed": not row["withdrawn"]}
+    changed = not row["withdrawn"]
+    withdrawn_at = row["withdrawn_at"] if "withdrawn_at" in row.keys() else None
+    if changed:
+        requested = data.get("withdrawn_at", data.get("at"))
+        if requested is not None:
+            stamp(requested, "withdrawn_at")
+            withdrawn_at = requested
+        elif not withdrawn_at:
+            withdrawn_at = utc_now_stamp()
+        db.execute("UPDATE podcast_release SET withdrawn=1, withdrawn_at=? WHERE episode=?",
+                   (withdrawn_at, row["episode"]))
+        booking.book(db, "withdraw", story=row["story"], episode=row["episode"],
+                     ref=row["episode"], detail={"withdrawn_at": withdrawn_at})
+    return {"episode": row["episode"], "withdrawn": True, "changed": changed,
+            "withdrawn_at": withdrawn_at}
 
 
 def playable(db, language, as_of, tier):

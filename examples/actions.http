@@ -8,6 +8,89 @@ GET {{base}}/v1/actions
 
 ###
 
+POST {{base}}/v1/actions/mark-segments
+Content-Type: application/json
+
+{
+  "map_id": "map-lights-1",
+  "source_episode": "lights-1-original",
+  "target_episode": "lights-1-recut",
+  "segments": [
+    {"source_start": 0, "source_end": 600, "target_start": 0, "target_end": 450},
+    {"source_start": 600, "source_end": 1200, "target_start": 450, "target_end": 900}
+  ]
+}
+
+###
+
+POST {{base}}/v1/actions/record-listening
+Content-Type: application/json
+
+{
+  "id": "iv-a",
+  "listener": "lee",
+  "episode": "lights-1-original",
+  "start_seconds": 0,
+  "end_seconds": 400,
+  "played_at": "2026-12-02T08:00:00Z"
+}
+
+###
+
+POST {{base}}/v1/actions/backfill-listening
+Content-Type: application/json
+Idempotency-Key: backfill-batch-1
+
+{
+  "listener": "lee",
+  "batch_id": "offline-2026-12-02",
+  "intervals": [
+    {"id": "iv-a", "episode": "lights-1-original", "start_seconds": 0, "end_seconds": 400, "played_at": "2026-12-02T08:00:00Z"},
+    {"id": "iv-b", "episode": "lights-1-original", "start_seconds": 500, "end_seconds": 1200, "played_at": "2026-12-02T09:00:00Z"}
+  ]
+}
+
+###
+
+POST {{base}}/v1/actions/segment-coverage
+Content-Type: application/json
+
+{
+  "listener": "lee",
+  "as_of": "2026-12-02T11:00:00Z",
+  "episode": "lights-1-recut"
+}
+
+###
+
+POST {{base}}/v1/actions/clear-episode
+Content-Type: application/json
+
+{
+  "listener": "lee",
+  "as_of": "2026-12-02T11:00:00Z",
+  "episode": "lights-2-original"
+}
+
+###
+
+POST {{base}}/v1/actions/resume-readback
+Content-Type: application/json
+
+{
+  "listener": "lee",
+  "as_of": "2026-12-02T11:00:00Z"
+}
+
+###
+
+POST {{base}}/v1/actions/booking-timeline
+Content-Type: application/json
+
+{"limit": 20}
+
+###
+
 POST {{base}}/v1/actions/create-story
 Content-Type: application/json
 
