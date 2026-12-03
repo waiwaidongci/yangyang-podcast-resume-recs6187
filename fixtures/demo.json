@@ -1,0 +1,263 @@
+[
+  {
+    "action": "create-story",
+    "data": {
+      "story": "lights-1",
+      "series": "night-lights"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "create-story",
+    "data": {
+      "story": "lights-2",
+      "series": "night-lights",
+      "predecessor": "lights-1"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "create-story",
+    "data": {
+      "story": "street-voices",
+      "series": "field-notes"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-1-original",
+      "story": "lights-1",
+      "title": "街灯 第一集",
+      "genre": "history",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-1-recut",
+      "story": "lights-1",
+      "title": "街灯 第一集",
+      "genre": "history",
+      "duration": 900,
+      "language": "zh",
+      "published_at": "2026-11-26T14:00:00Z"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "lights-2-original",
+      "story": "lights-2",
+      "title": "街灯 第二集",
+      "genre": "history",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "publish-episode",
+    "data": {
+      "episode": "voices",
+      "story": "street-voices",
+      "title": "街声采访",
+      "genre": "music",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "created": true
+    }
+  },
+  {
+    "action": "publish-profile",
+    "data": {
+      "listener": "lee",
+      "revision": 1,
+      "language": "zh",
+      "weights": {
+        "history": 2,
+        "music": 1
+      }
+    },
+    "expect": {
+      "revision": 1
+    }
+  },
+  {
+    "action": "check-edition",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z",
+      "episode": "lights-2-original",
+      "story": "lights-2",
+      "title": "街灯 第二集",
+      "genre": "history",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "eligible": false,
+      "reason": "prerequisite-unfinished"
+    }
+  },
+  {
+    "action": "record-playback",
+    "data": {
+      "event": "start",
+      "listener": "lee",
+      "episode": "lights-1-original",
+      "seconds": 360,
+      "action": "listen",
+      "played_at": "2026-12-02T09:00:00Z"
+    },
+    "expect": {
+      "recorded": true
+    }
+  },
+  {
+    "action": "queue-groups",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z"
+    },
+    "expect": {
+      "continuations": [
+        "lights-1-original"
+      ],
+      "discovery": [
+        "voices"
+      ]
+    }
+  },
+  {
+    "action": "withdraw-episode",
+    "data": {
+      "episode": "lights-1-original",
+      "story": "lights-1",
+      "title": "街灯 第一集",
+      "genre": "history",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "withdrawn": true
+    }
+  },
+  {
+    "action": "map-playback",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z",
+      "episode": "lights-1-recut",
+      "story": "lights-1",
+      "title": "街灯 第一集",
+      "genre": "history",
+      "duration": 900,
+      "language": "zh",
+      "published_at": "2026-11-26T14:00:00Z"
+    },
+    "expect": {
+      "mapped": true,
+      "seconds": 270
+    }
+  },
+  {
+    "action": "queue-groups",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z"
+    },
+    "expect": {
+      "continuations": [
+        "lights-1-recut"
+      ]
+    }
+  },
+  {
+    "action": "record-playback",
+    "data": {
+      "event": "ended",
+      "listener": "lee",
+      "episode": "lights-1-recut",
+      "seconds": 900,
+      "action": "finish",
+      "played_at": "2026-12-02T10:00:00Z"
+    },
+    "expect": {
+      "recorded": true
+    }
+  },
+  {
+    "action": "check-edition",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z",
+      "episode": "lights-2-original",
+      "story": "lights-2",
+      "title": "街灯 第二集",
+      "genre": "history",
+      "duration": 1200,
+      "language": "zh",
+      "published_at": "2026-11-25T14:00:00Z"
+    },
+    "expect": {
+      "eligible": true
+    }
+  },
+  {
+    "action": "publish-profile",
+    "data": {
+      "listener": "lee",
+      "revision": 2,
+      "language": "zh",
+      "weights": {
+        "history": 2,
+        "music": 1
+      },
+      "blocked": [
+        "music"
+      ]
+    },
+    "expect": {
+      "revision": 2
+    }
+  },
+  {
+    "action": "queue-groups",
+    "data": {
+      "listener": "lee",
+      "as_of": "2026-12-02T11:00:00Z"
+    },
+    "expect": {
+      "profile_revision": 2,
+      "continuations": [],
+      "discovery": [
+        "lights-2-original"
+      ]
+    }
+  }
+]

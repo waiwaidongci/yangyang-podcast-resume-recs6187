@@ -1,0 +1,17 @@
+@base = http://127.0.0.1:19410
+
+GET {{base}}/health
+
+###
+
+GET {{base}}/v1/actions
+
+###
+
+POST {{base}}/v1/actions/create-story
+Content-Type: application/json
+
+{
+  "story": "lights-1",
+  "series": "night-lights"
+}
